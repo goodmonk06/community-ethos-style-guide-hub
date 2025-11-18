@@ -1,0 +1,45 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model StyleGuide {
+  id                  String      @id @default(cuid())
+  communityId         String
+  title               String
+  descriptionMarkdown String      @db.Text
+  createdAt           DateTime    @default(now())
+  updatedAt           DateTime    @updatedAt
+  rules               StyleRule[]
+
+  @@index([communityId])
+}
+
+model StyleRule {
+  id                 String    @id @default(cuid())
+  guideId            String
+  ruleType           RuleType
+  patternJson        String    @db.Text
+  exampleGoodMarkdown String?  @db.Text
+  exampleBadMarkdown  String?  @db.Text
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+  guide              StyleGuide @relation(fields: [guideId], references: [id], onDelete: Cascade)
+
+  @@index([guideId])
+  @@index([ruleType])
+}
+
+enum RuleType {
+  preferred_phrase
+  avoid_phrase
+  tone_principle
+  formatting
+}
