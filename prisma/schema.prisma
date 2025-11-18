@@ -10,31 +10,226 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+model User {
+  id                String              @id @default(cuid())
+  email             String              @unique
+  name              String?
+  role              UserRole            @default(MEMBER)
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+  communities       CommunityMember[]
+  createdGuides     StyleGuide[]
+  checkHistory      CheckHistory[]
+  apiKeys           ApiKey[]
+
+  @@index([email])
+}
+
+model Community {
+  id                String              @id @default(cuid())
+  slug              String              @unique
+  name              String
+  description       String?             @db.Text
+  settings          String?             @db.Text // JSON
+  status            CommunityStatus     @default(ACTIVE)
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+  members           CommunityMember[]
+  guides            StyleGuide[]
+
+  @@index([slug])
+  @@index([status])
+}
+
+model CommunityMember {
+  id          String              @id @default(cuid())
+  communityId String
+  userId      String
+  role        CommunityRole       @default(MEMBER)
+  joinedAt    DateTime            @default(now())
+  community   Community           @relation(fields: [communityId], references: [id], onDelete: Cascade)
+  user        User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([communityId, userId])
+  @@index([communityId])
+  @@index([userId])
+}
+
 model StyleGuide {
-  id                  String      @id @default(cuid())
+  id                  String              @id @default(cuid())
   communityId         String
+  createdById         String?
   title               String
-  descriptionMarkdown String      @db.Text
-  createdAt           DateTime    @default(now())
-  updatedAt           DateTime    @updatedAt
+  descriptionMarkdown String              @db.Text
+  status              GuideStatus         @default(DRAFT)
+  version             Int                 @default(1)
+  isActive            Boolean             @default(true)
+  metadata            String?             @db.Text // JSON
+  createdAt           DateTime            @default(now())
+  updatedAt           DateTime            @updatedAt
+  publishedAt         DateTime?
+  community           Community           @relation(fields: [communityId], references: [id], onDelete: Cascade)
+  createdBy           User?               @relation(fields: [createdById], references: [id], onDelete: SetNull)
   rules               StyleRule[]
+  versions            StyleGuideVersion[]
+  checkHistory        CheckHistory[]
 
   @@index([communityId])
+  @@index([createdById])
+  @@index([status])
+  @@index([isActive])
+}
+
+model StyleGuideVersion {
+  id                  String      @id @default(cuid())
+  guideId             String
+  version             Int
+  title               String
+  descriptionMarkdown String      @db.Text
+  rulesSnapshot       String      @db.Text // JSON snapshot of rules
+  changeNote          String?     @db.Text
+  createdAt           DateTime    @default(now())
+  guide               StyleGuide  @relation(fields: [guideId], references: [id], onDelete: Cascade)
+
+  @@unique([guideId, version])
+  @@index([guideId])
+}
+
+model RuleCategory {
+  id          String      @id @default(cuid())
+  name        String
+  description String?
+  color       String?     // Hex color for UI
+  icon        String?     // Icon identifier
+  sortOrder   Int         @default(0)
+  createdAt   DateTime    @default(now())
+  rules       StyleRule[]
+
+  @@index([sortOrder])
 }
 
 model StyleRule {
-  id                 String    @id @default(cuid())
-  guideId            String
-  ruleType           RuleType
-  patternJson        String    @db.Text
-  exampleGoodMarkdown String?  @db.Text
-  exampleBadMarkdown  String?  @db.Text
-  createdAt          DateTime  @default(now())
-  updatedAt          DateTime  @updatedAt
-  guide              StyleGuide @relation(fields: [guideId], references: [id], onDelete: Cascade)
+  id                  String          @id @default(cuid())
+  guideId             String
+  categoryId          String?
+  ruleType            RuleType
+  severity            RuleSeverity    @default(WARNING)
+  patternJson         String          @db.Text
+  exampleGoodMarkdown String?         @db.Text
+  exampleBadMarkdown  String?         @db.Text
+  isEnabled           Boolean         @default(true)
+  sortOrder           Int             @default(0)
+  metadata            String?         @db.Text // JSON
+  createdAt           DateTime        @default(now())
+  updatedAt           DateTime        @updatedAt
+  guide               StyleGuide      @relation(fields: [guideId], references: [id], onDelete: Cascade)
+  category            RuleCategory?   @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  violations          RuleViolation[]
 
   @@index([guideId])
+  @@index([categoryId])
   @@index([ruleType])
+  @@index([isEnabled])
+}
+
+model RuleTemplate {
+  id                  String      @id @default(cuid())
+  name                String
+  description         String?     @db.Text
+  category            String?
+  rulesJson           String      @db.Text // JSON array of rule definitions
+  tags                String[]
+  usageCount          Int         @default(0)
+  isPublic            Boolean     @default(true)
+  createdAt           DateTime    @default(now())
+  updatedAt           DateTime    @updatedAt
+
+  @@index([isPublic])
+  @@index([category])
+}
+
+model CheckHistory {
+  id              String          @id @default(cuid())
+  guideId         String?
+  userId          String?
+  text            String          @db.Text
+  textHash        String          // For deduplication
+  suggestionsJson String          @db.Text // JSON
+  violationCount  Int             @default(0)
+  source          String?         // API, UI, CLI, etc.
+  metadata        String?         @db.Text // JSON
+  checkedAt       DateTime        @default(now())
+  guide           StyleGuide?     @relation(fields: [guideId], references: [id], onDelete: SetNull)
+  user            User?           @relation(fields: [userId], references: [id], onDelete: SetNull)
+  violations      RuleViolation[]
+
+  @@index([guideId])
+  @@index([userId])
+  @@index([textHash])
+  @@index([checkedAt])
+  @@index([source])
+}
+
+model RuleViolation {
+  id              String        @id @default(cuid())
+  checkHistoryId  String
+  ruleId          String
+  startIndex      Int
+  endIndex        Int
+  originalText    String
+  suggestedText   String?
+  severity        RuleSeverity
+  resolved        Boolean       @default(false)
+  resolvedAt      DateTime?
+  createdAt       DateTime      @default(now())
+  checkHistory    CheckHistory  @relation(fields: [checkHistoryId], references: [id], onDelete: Cascade)
+  rule            StyleRule     @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+
+  @@index([checkHistoryId])
+  @@index([ruleId])
+  @@index([resolved])
+}
+
+model ApiKey {
+  id          String      @id @default(cuid())
+  userId      String
+  name        String
+  key         String      @unique
+  permissions String[]    // Array of permission strings
+  lastUsedAt  DateTime?
+  expiresAt   DateTime?
+  isActive    Boolean     @default(true)
+  createdAt   DateTime    @default(now())
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([key])
+  @@index([isActive])
+}
+
+enum UserRole {
+  ADMIN
+  MODERATOR
+  MEMBER
+}
+
+enum CommunityRole {
+  OWNER
+  ADMIN
+  MODERATOR
+  MEMBER
+}
+
+enum CommunityStatus {
+  ACTIVE
+  SUSPENDED
+  ARCHIVED
+}
+
+enum GuideStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
 }
 
 enum RuleType {
@@ -42,4 +237,10 @@ enum RuleType {
   avoid_phrase
   tone_principle
   formatting
+}
+
+enum RuleSeverity {
+  ERROR
+  WARNING
+  INFO
 }

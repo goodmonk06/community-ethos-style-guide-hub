@@ -4,6 +4,8 @@ import { z } from 'zod'
 export const TextCheckRequestSchema = z.object({
   text: z.string(),
   guideId: z.string().optional(),
+  userId: z.string().optional(),
+  source: z.string().optional(),
 })
 
 export type TextCheckRequest = z.infer<typeof TextCheckRequestSchema>
